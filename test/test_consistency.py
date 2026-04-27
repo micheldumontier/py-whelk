@@ -2,7 +2,7 @@ import unittest
 
 from test_base import simple_ontology
 from pywhelk import create_reasoner
-from pyhornedowl.model import *
+from pyhornedowl.model import SubClassOf
 
 
 class ConsistencyTestCase(unittest.TestCase):
@@ -16,7 +16,7 @@ class ConsistencyTestCase(unittest.TestCase):
         
     def test_simple_inconsistency(self):
         o = simple_ontology()
-        o.add_axiom(SubClassOf(o.clazz("owl:Thing"), o.clazz("owl:Nothing")))
+        o.add_axiom(SubClassOf(o.class_("owl:Thing"), o.class_("owl:Nothing")))
         
         r = create_reasoner(o)
         
@@ -25,8 +25,8 @@ class ConsistencyTestCase(unittest.TestCase):
         
     def test_inconsistency(self):
         o = simple_ontology()
-        o.add_axiom(SubClassOf(o.clazz("owl:Thing"), o.clazz(":C")))
-        o.add_axiom(SubClassOf(o.clazz(":C"), o.clazz("owl:Nothing")))
+        o.add_axiom(SubClassOf(o.class_("owl:Thing"), o.class_(":C")))
+        o.add_axiom(SubClassOf(o.class_(":C"), o.class_("owl:Nothing")))
         
         r = create_reasoner(o)
         

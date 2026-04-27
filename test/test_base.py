@@ -1,9 +1,9 @@
 import os
 
-from typing import List
+from typing import List, cast
 
 import pyhornedowl
-from pyhornedowl.model import *
+from pyhornedowl.model import AnnotatedComponent, Annotation, AnnotationProperty, DeclareClass, Class, IRI, SimpleLiteral, SubClassOf, Component, AnnotationAssertion
 
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 
@@ -18,17 +18,17 @@ def res(resource: str) -> str:
 
 
 def simple_ontology_comps() -> list[Component]:
-    return [
+    return cast(list[Component], [
         DeclareClass(Class(IRI.parse("https://example.com/A"))),
         DeclareClass(Class(IRI.parse("https://example.com/B"))),
         DeclareClass(Class(IRI.parse("https://example.com/C"))),
         DeclareClass(Class(IRI.parse("https://example.com/D"))),
         SubClassOf(
-            sup=Class(IRI.parse("https://example.com/A")),
-            sub=Class(IRI.parse("https://example.com/B"))),
+            Class(IRI.parse("https://example.com/B")),
+            Class(IRI.parse("https://example.com/A"))),
         SubClassOf(
-            sup=Class(IRI.parse("https://example.com/B")),
-            sub=Class(IRI.parse("https://example.com/D"))),
+            Class(IRI.parse("https://example.com/D")),
+            Class(IRI.parse("https://example.com/B"))),
         AnnotationAssertion(
             IRI.parse("https://example.com/A"),
             Annotation(AnnotationProperty(IRI.parse(RDFS_LABEL)),
@@ -37,7 +37,7 @@ def simple_ontology_comps() -> list[Component]:
             IRI.parse("https://example.com/B"),
             Annotation(AnnotationProperty(IRI.parse(RDFS_LABEL)),
                        SimpleLiteral("ClassB")))
-    ]
+    ])
 
 
 def simple_ontology_comps_annotated() -> List[AnnotatedComponent]:

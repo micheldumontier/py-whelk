@@ -2,7 +2,7 @@ import unittest
 
 from test_base import simple_ontology
 from pywhelk import create_reasoner
-from pyhornedowl.model import *
+from pyhornedowl.model import SubClassOf
 
 
 class IncrementalTestCase(unittest.TestCase):
@@ -11,7 +11,7 @@ class IncrementalTestCase(unittest.TestCase):
         
         r = create_reasoner(o)
         
-        o.add_axiom(SubClassOf(o.clazz("owl:Thing"), o.clazz("owl:Nothing")))
+        o.add_axiom(SubClassOf(o.class_("owl:Thing"), o.class_("owl:Nothing")))
         
         # Should be consistent until changes are flushed
         self.assertTrue(r.is_consistent())

@@ -14,7 +14,7 @@ authors = [
 ]
 dependencies = [
     "cffi",
-    "py-horned-owl >= 1.3.0.dev1",
+    "py-horned-owl >= 1.4.0",
 ]
 classifiers = [
     "Programming Language :: Rust",

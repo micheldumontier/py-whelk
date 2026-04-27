@@ -2,13 +2,13 @@ import unittest
 
 from test_base import simple_ontology
 from pywhelk import create_reasoner
-from pyhornedowl.model import *
+from pyhornedowl.model import SubClassOf, SubObjectPropertyOf
 
 
 class EntailmentTestCase(unittest.TestCase):
     def test_simple_entailment(self):
         o = simple_ontology()
-        [A, B, C, D] = [o.clazz(f":{x}") for x in ["A", "B", "C", "D"]]
+        [A, B, C, D] = [o.class_(f":{x}") for x in ["A", "B", "C", "D"]]
         
         r = create_reasoner(o)
         
@@ -23,9 +23,9 @@ class EntailmentTestCase(unittest.TestCase):
         o.declare_object_property(":R_r")
         o.declare_object_property(":R_s")
         
-        A = o.clazz(":R_A")
-        B = o.clazz(":R_B")
-        C = o.clazz(":R_C")
+        A = o.class_(":R_A")
+        B = o.class_(":R_B")
+        C = o.class_(":R_C")
         r = o.object_property(":R_r")
         s = o.object_property(":R_s")
         

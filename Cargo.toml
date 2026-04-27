@@ -1,7 +1,7 @@
 [package]
 name = "py-whelk"
 description = "A wrapper around whelk-rs"
-version = "0.3.0"
+version = "0.4.0"
 authors = ["Björn Gehrke <bjoern.gehrke+pywhelk@idiap.ch>"]
 edition = "2024"
 
@@ -11,5 +11,5 @@ crate-type=["cdylib"]
 
 [dependencies]
 horned-owl = "^1.4"
-whelk = { git = "https://github.com/b-gehrke/whelk-rs", branch = "feature/update-horned" } # Waiting for https://github.com/INCATools/whelk-rs/pull/24
+whelk = { git = "https://github.com/INCATools/whelk-rs", rev = "701710d58b6039794bc5a4348880d813eecf2bbb" }
 py-horned-owl-reasoner = { git = "https://github.com/ontology-tools/py-horned-owl" }

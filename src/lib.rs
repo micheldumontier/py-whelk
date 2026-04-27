@@ -1,17 +1,17 @@
 use horned_owl::model::{
-    AnnotatedComponent, ArcAnnotatedComponent, ArcStr, ClassExpression, Component, SubClassOf,
+    AnnotatedComponent, ArcAnnotatedComponent, ArcStr, Class, ClassExpression, Component, MutableOntology, SubClassOf
 };
 use horned_owl::ontology::indexed::OntologyIndex;
 use horned_owl::ontology::set::SetOntology;
 use horned_owl::{model as ho, vocab};
 
-use pyhornedowlreasoner::{PyReasoner, Reasoner, ReasonerError, export_py_reasoner};
-use whelk::whelk::model::Axiom;
-use whelk::whelk::owl::{translate_axiom, translate_ontology};
-use whelk::whelk::reasoner::{ReasonerState, assert, assert_append};
+use pyhornedowlreasoner::{export_py_reasoner, PyReasoner, Reasoner, ReasonerError};
+use whelk::whelk::owl::translate_ontology;
+use whelk::whelk::reasoner::{assert, ReasonerState};
 
 pub struct PyWhelkReasoner {
     state: ReasonerState,
+    ontology: SetOntology<ArcStr>,
     pending_insert: Vec<ArcAnnotatedComponent>,
 }
 
@@ -20,9 +20,9 @@ export_py_reasoner!(PyWhelkReasoner);
 impl PyReasoner for PyWhelkReasoner {
     fn create_reasoner(ontology: SetOntology<ArcStr>) -> Self {
         let translated = translate_ontology(&ontology);
-
         PyWhelkReasoner {
             state: assert(&translated),
+            ontology,
             pending_insert: Vec::new(),
         }
     }
@@ -31,7 +31,6 @@ impl PyReasoner for PyWhelkReasoner {
 impl OntologyIndex<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
     fn index_insert(&mut self, cmp: ArcAnnotatedComponent) -> bool {
         self.pending_insert.push(cmp);
-
         false
     }
 
@@ -47,33 +46,28 @@ impl Reasoner<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
 
     fn flush(&mut self) -> Result<(), ReasonerError> {
         let pending_inserts = std::mem::take(&mut self.pending_insert);
-
-        let translated = pending_inserts
-            .into_iter()
-            .flat_map(|c| translate_axiom(&c.component))
-            .filter_map(|c| match c.as_ref() {
-                Axiom::ConceptInclusion(ci) => Some(ci.clone()),
-                _ => None,
-            })
-            .collect();
-        self.state = assert_append(&translated, &self.state);
-
+        for c in pending_inserts {
+            self.ontology.insert(c.as_ref().clone());
+        }
+        let translated = translate_ontology(&self.ontology);
+        self.state = assert(&translated);
         Ok(())
     }
 
     fn inferred_axioms(&self) -> Box<dyn Iterator<Item = Component<ArcStr>>> {
         let build = ho::Build::<ArcStr>::new();
+        let subsumptions: Vec<(String, String)> = self
+            .state
+            .named_subsumptions()
+            .into_iter()
+            .map(|(sub, sup)| (sub.to_string(), sup.to_string()))
+            .collect();
 
-        Box::new(
-            self.state
-                .named_subsumptions()
-                .into_iter()
-                .map(move |(sub, sup)| {
-                    let sub: ClassExpression<ArcStr> = build.class(sub.id.clone()).into();
-                    let sup: ClassExpression<ArcStr> = build.class(sup.id.clone()).into();
-                    Component::SubClassOf(SubClassOf { sub, sup })
-                }),
-        )
+        Box::new(subsumptions.into_iter().map(move |(sub, sup)| {
+            let sub: ClassExpression<ArcStr> = build.class(sub.as_str()).into();
+            let sup: ClassExpression<ArcStr> = build.class(sup.as_str()).into();
+            Component::SubClassOf(SubClassOf { sub, sup })
+        }))
     }
 
     fn is_consistent(&self) -> Result<bool, ReasonerError> {
@@ -90,44 +84,107 @@ impl Reasoner<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
             Component::SubClassOf(SubClassOf {
                 sub: ClassExpression::Class(sub),
                 sup: ClassExpression::Class(sup),
-            }) => Ok(self
-                .state
-                .named_subsumptions()
-                .iter()
-                .find(|(b, p)| sub.0.to_string() == b.id && sup.0.to_string() == p.id)
-                .is_some()),
+            }) => {
+                let sub_str = sub.0.as_ref();
+                let sup_str = sup.0.as_ref();
+                Ok(self
+                    .state
+                    .named_subsumptions()
+                    .iter()
+                    .any(|(b, p)| *b == sub_str && *p == sup_str))
+            }
             c => Err(ReasonerError::Other(format!(
                 "Cannot check entailment for component {:?}",
                 c
-            ))
-            .into()),
+            ))),
         }
     }
 
     fn get_subclasses<'a>(
         &'a self,
         cmp: &'a ClassExpression<ArcStr>,
-    ) -> Result<Box<dyn Iterator<Item = ClassExpression<ArcStr>> + 'a>, ReasonerError> {
+    ) -> Result<Box<dyn Iterator<Item = Class<ArcStr>> + 'a>, ReasonerError> {
         let build = ho::Build::<ArcStr>::new();
 
         match cmp {
-            ClassExpression::Class(c) => Ok(Box::new(
-                self.state
-                    .named_subsumptions()
-                    .into_iter()
-                    .filter_map(move |(sub, sup)| {
-                        if sup.id == c.to_string() {
-                            Some(build.class(sub.id.clone()).into())
+            ClassExpression::Class(c) => {
+                let c_str = c.0.as_ref().to_string();
+                let subsumptions = self.state.named_subsumptions();
+                Ok(Box::new(subsumptions.into_iter().filter_map(
+                    move |(sub, sup)| {
+                        if sup == c_str.as_str() {
+                            Some(build.class(sub).into())
                         } else {
                             None
                         }
-                    }),
-            )),
+                    },
+                )))
+            }
             _ => Err(ReasonerError::Other(format!(
                 "Cannot get subclasses for component {:?}",
                 cmp
-            ))
-            .into()),
+            ))),
         }
+    }
+}
+
+mod tests {
+    use super::*;
+    use horned_owl::model::{Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, Build, Literal};
+    use horned_owl::model::{SubClassOf, DeclareClass};
+
+    fn get_ontology() -> (SetOntology<ArcStr>, Build<ArcStr>) {
+        let build = Build::<ArcStr>::new();
+        let mut ontology = SetOntology::new();
+        ontology.insert(DeclareClass(build.class("https://example.com/A")));
+        ontology.insert(DeclareClass(build.class("https://example.com/B")));
+        ontology.insert(DeclareClass(build.class("https://example.com/C")));
+        ontology.insert(DeclareClass(build.class("https://example.com/D")));
+        ontology.insert(SubClassOf {
+            sub: build.class("https://example.com/B").into(),
+            sup: build.class("https://example.com/A").into(),
+        });
+        ontology.insert(SubClassOf {
+            sub: build.class("https://example.com/D").into(),
+            sup: build.class("https://example.com/B").into(),
+        });
+        ontology.insert(AnnotationAssertion{
+            subject: AnnotationSubject::IRI(build.iri("https://example.com/A")),
+            ann: Annotation {
+                ap: build.annotation_property(vocab::RDFS::Label.to_string()),
+                av: AnnotationValue::Literal(Literal::Simple { literal: "ClassA".to_string() }),
+            }.into(),
+        });
+        ontology.insert(AnnotationAssertion{
+            subject: AnnotationSubject::IRI(build.iri("https://example.com/B")),
+            ann: Annotation {
+                ap: build.annotation_property(vocab::RDFS::Label.to_string()),
+                av: AnnotationValue::Literal(Literal::Simple { literal: "ClassB".to_string() }),
+            }.into(),
+        });
+
+        (ontology, build)
+    }
+
+    #[test]
+    fn test_simple_infer() {
+        let (ontology, build) = get_ontology();
+
+        let mut reasoner = PyWhelkReasoner::create_reasoner(ontology);
+        reasoner.flush().unwrap();
+
+        let mut expected: Vec<Class<ArcStr>> = vec![
+            build.class("https://example.com/A").into(),    
+            build.class("https://example.com/B").into(),
+            build.class("https://example.com/D").into(),
+            build.class(vocab::OWL::Nothing.to_string()).into(),
+        ];
+
+        let mut actual = reasoner.get_subclasses(&build.class("https://example.com/A").into()).unwrap().collect::<Vec<_>>();
+
+        expected.sort();
+        actual.sort();
+
+        assert_eq!(expected, actual);
     }
 }
