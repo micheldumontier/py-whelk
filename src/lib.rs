@@ -13,6 +13,7 @@ pub struct PyWhelkReasoner {
     state: ReasonerState,
     ontology: SetOntology<ArcStr>,
     pending_insert: Vec<ArcAnnotatedComponent>,
+    pending_remove: Vec<AnnotatedComponent<ArcStr>>,
 }
 
 export_py_reasoner!(PyWhelkReasoner);
@@ -24,6 +25,7 @@ impl PyReasoner for PyWhelkReasoner {
             state: assert(&translated),
             ontology,
             pending_insert: Vec::new(),
+            pending_remove: Vec::new(),
         }
     }
 }
@@ -34,7 +36,12 @@ impl OntologyIndex<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
         false
     }
 
-    fn index_remove(&mut self, _cmp: &AnnotatedComponent<ArcStr>) -> bool {
+    fn index_remove(&mut self, cmp: &AnnotatedComponent<ArcStr>) -> bool {
+        // Capture the remove so flush() can apply it to self.ontology and
+        // re-classify. The original stub returned false without recording
+        // anything, leaving the reasoner reporting stale entailments for
+        // removed axioms.
+        self.pending_remove.push(cmp.clone());
         false
     }
 }
@@ -48,6 +55,10 @@ impl Reasoner<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
         let pending_inserts = std::mem::take(&mut self.pending_insert);
         for c in pending_inserts {
             self.ontology.insert(c.as_ref().clone());
+        }
+        let pending_removes = std::mem::take(&mut self.pending_remove);
+        for c in pending_removes {
+            self.ontology.remove(&c);
         }
         let translated = translate_ontology(&self.ontology);
         self.state = assert(&translated);
