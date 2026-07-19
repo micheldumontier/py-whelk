@@ -13,6 +13,7 @@ pub struct PyWhelkReasoner {
     state: ReasonerState,
     ontology: SetOntology<ArcStr>,
     pending_insert: Vec<ArcAnnotatedComponent>,
+    pending_remove: Vec<AnnotatedComponent<ArcStr>>,
 }
 
 export_py_reasoner!(PyWhelkReasoner);
@@ -24,6 +25,7 @@ impl PyReasoner for PyWhelkReasoner {
             state: assert(&translated),
             ontology,
             pending_insert: Vec::new(),
+            pending_remove: Vec::new(),
         }
     }
 }
@@ -34,7 +36,11 @@ impl OntologyIndex<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
         false
     }
 
-    fn index_remove(&mut self, _cmp: &AnnotatedComponent<ArcStr>) -> bool {
+    fn index_remove(&mut self, cmp: &AnnotatedComponent<ArcStr>) -> bool {
+        // Queue the removal so flush() drops it from the ontology before
+        // re-asserting. Without this, remove_axiom() + flush() was a no-op:
+        // the removed axiom kept being reported as entailed.
+        self.pending_remove.push(cmp.clone());
         false
     }
 }
@@ -48,6 +54,10 @@ impl Reasoner<ArcStr, ArcAnnotatedComponent> for PyWhelkReasoner {
         let pending_inserts = std::mem::take(&mut self.pending_insert);
         for c in pending_inserts {
             self.ontology.insert(c.as_ref().clone());
+        }
+        let pending_removes = std::mem::take(&mut self.pending_remove);
+        for c in pending_removes {
+            self.ontology.remove(&c);
         }
         let translated = translate_ontology(&self.ontology);
         self.state = assert(&translated);
@@ -186,5 +196,34 @@ mod tests {
         actual.sort();
 
         assert_eq!(expected, actual);
+    }
+
+    // Regression: removing an axiom and flushing must actually retract the
+    // inference. Before the fix, index_remove was a no-op so the retracted
+    // subsumption kept being entailed after flush().
+    #[test]
+    fn test_remove_after_flush() {
+        let (ontology, build) = get_ontology();
+
+        let mut reasoner = PyWhelkReasoner::create_reasoner(ontology);
+        reasoner.flush().unwrap();
+
+        // D ⊑ B ⊑ A, so D ⊑ A is entailed initially.
+        let d_sub_a = Component::SubClassOf(SubClassOf {
+            sub: build.class("https://example.com/D").into(),
+            sup: build.class("https://example.com/A").into(),
+        });
+        assert!(reasoner.is_entailed(&d_sub_a).unwrap());
+
+        // Retract D ⊑ B, then re-flush: D ⊑ A must no longer be entailed.
+        let removed: AnnotatedComponent<ArcStr> = Component::SubClassOf(SubClassOf {
+            sub: build.class("https://example.com/D").into(),
+            sup: build.class("https://example.com/B").into(),
+        })
+        .into();
+        reasoner.index_remove(&removed);
+        reasoner.flush().unwrap();
+
+        assert!(!reasoner.is_entailed(&d_sub_a).unwrap());
     }
 }
